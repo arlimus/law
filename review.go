@@ -37,7 +37,7 @@ type pullRequest struct {
 type workspace struct {
 	Path     string
 	Branch   string // empty for PR workspaces
-	PRNumber int    // 0 for branch workspaces
+	PRNumber int    // .review<N> number, or a branch workspace's recorded PR (see readBranchPR); 0 if neither
 }
 
 // wsKey identifies a workspace within the model. Exactly one field is set.
@@ -145,7 +145,7 @@ func listWorkspaces(repo *Repo) []workspace {
 			if branch == "" {
 				continue
 			}
-			out = append(out, workspace{Path: path, Branch: branch})
+			out = append(out, workspace{Path: path, Branch: branch, PRNumber: readBranchPR(path)})
 		}
 	}
 	return out
@@ -176,6 +176,58 @@ func hasDoNotMergeLabel(labels []labelName) bool {
 		}
 	}
 	return false
+}
+
+
+// branchPRMarker names the file that records which PR a branch workspace was
+// pushed into. It lives in the worktree's per-worktree git admin directory
+// (.git/worktrees/<id>/) rather than the worktree tree itself, so it never
+// shows up in `git status` and is removed automatically when the worktree is.
+const branchPRMarker = "law-pr"
+
+func branchPRMarkerPath(worktreePath string) (string, bool) {
+	cmd := exec.Command("git", "-C", worktreePath, "rev-parse", "--absolute-git-dir")
+	out, err := cmd.Output()
+	if err != nil {
+		return "", false
+	}
+	dir := strings.TrimSpace(string(out))
+	if dir == "" {
+		return "", false
+	}
+	return filepath.Join(dir, branchPRMarker), true
+}
+
+// readBranchPR returns the PR number a branch workspace was pushed into, or 0
+// if the workspace has no such marker (or it can't be read).
+func readBranchPR(worktreePath string) int {
+	path, ok := branchPRMarkerPath(worktreePath)
+	if !ok {
+		return 0
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return 0
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(string(data)))
+	if err != nil || n <= 0 {
+		return 0
+	}
+	return n
+}
+
+// writeBranchPR records that the branch workspace at worktreePath now backs the
+// given PR, so once that PR is merged/closed it is still recovered by fetchPRs
+// instead of collapsing back to a bare branch row.
+func writeBranchPR(worktreePath string, prNumber int) error {
+	if prNumber <= 0 {
+		return nil
+	}
+	path, ok := branchPRMarkerPath(worktreePath)
+	if !ok {
+		return fmt.Errorf("resolve git dir for %s", worktreePath)
+	}
+	return os.WriteFile(path, []byte(strconv.Itoa(prNumber)+"\n"), 0o644)
 }
 
 func fetchPRs(repo *Repo) ([]pullRequest, error) {
@@ -214,6 +266,15 @@ func fetchPRs(repo *Repo) ([]pullRequest, error) {
 	active := make(map[int]bool)
 	for _, n := range inProgressReviews(repo.Path) {
 		active[n] = true
+	}
+	// Branch workspaces that were pushed into a PR record their PR number in a
+	// git-admin marker (see writeBranchPR). Treat those as active too, so a PR
+	// that has since been merged/closed is still recovered below rather than
+	// dropping out of the list and reverting to a bare branch row.
+	for _, w := range listWorkspaces(repo) {
+		if w.Branch != "" && w.PRNumber > 0 {
+			active[w.PRNumber] = true
+		}
 	}
 
 	seen := make(map[int]bool, len(raw))

@@ -702,6 +702,12 @@ func (m *model) refreshBranches() {
 		if idx, ok := prByBranch[w.Branch]; ok {
 			m.prs[idx].Path = w.Path
 			m.prs[idx].InReview = true
+			// Persist the branch→PR link now, while the PR is still open and
+			// matchable by head ref. Once it merges it leaves the open list and
+			// can only be recovered via this marker. We only reach here when the
+			// worktree has no marker yet (otherwise w.PRNumber > 0 handled it
+			// above), so this writes exactly once per branch.
+			_ = writeBranchPR(w.Path, m.prs[idx].Number)
 			continue
 		}
 		branches = append(branches, w)
