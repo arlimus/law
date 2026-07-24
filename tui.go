@@ -248,7 +248,13 @@ git push -u origin %[1]s
 SHA=$(git log origin/main..HEAD --reverse --format=%%H | head -1)
 TITLE=$(git show -s --format=%%s "$SHA")
 BODY=$(git show -s --format=%%b "$SHA")
-gh pr create --title "$TITLE" --body "$BODY"
+if OUT=$(gh pr create --title "$TITLE" --body "$BODY" 2>&1); then
+  echo "$OUT"
+else
+  echo "$OUT"
+  echo "$OUT" | grep -qi "already exists" || exit 1
+  echo "PR already exists, adopting it."
+fi
 `, shellQuote(branch))
 	action := Action{Name: "push and open PR", Command: cmd}
 	return runActionCmd(action, ws, syntheticIndex, path)
