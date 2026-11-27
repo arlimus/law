@@ -158,3 +158,18 @@ func TestRefreshBranchesMergedPRDoesNotRevertToBranch(t *testing.T) {
 		t.Fatalf("merged PR row not linked to worktree: Path=%q InReview=%v", m.prs[0].Path, m.prs[0].InReview)
 	}
 }
+
+func TestSanitizeBranchInput(t *testing.T) {
+	cases := map[string]string{
+		"feat/foo":            "feat/foo",
+		" my branch\n":        "mybranch",
+		"a\tb\r\nc":           "abc",
+		"fix~1^:what?*[x]\\y": "fix1whatx]y",
+		"dom/ünïcode-ok_1.2":  "dom/ünïcode-ok_1.2",
+	}
+	for in, want := range cases {
+		if got := sanitizeBranchInput(in); got != want {
+			t.Errorf("sanitizeBranchInput(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

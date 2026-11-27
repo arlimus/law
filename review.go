@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
 type pullRequest struct {
@@ -177,7 +178,6 @@ func hasDoNotMergeLabel(labels []labelName) bool {
 	}
 	return false
 }
-
 
 // branchPRMarker names the file that records which PR a branch workspace was
 // pushed into. It lives in the worktree's per-worktree git admin directory
@@ -360,6 +360,18 @@ func removeWorkspace(repo *Repo, path string) error {
 		}
 	}
 	return os.RemoveAll(path)
+}
+
+// sanitizeBranchInput strips characters that can never appear in a git branch
+// name (whitespace, control chars, ~ ^ : ? * [ \\). Sequence rules like ".."
+// or "@{" are left to validateBranchName.
+func sanitizeBranchInput(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) || unicode.IsControl(r) || strings.ContainsRune("~^:?*[\\", r) {
+			return -1
+		}
+		return r
+	}, s)
 }
 
 // validateBranchName runs `git check-ref-format --branch` so the user can't

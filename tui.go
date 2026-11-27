@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -434,6 +435,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.actions = cfg.Actions
 		m.genErr = ""
+		return m, nil
+
+	case tea.PasteMsg:
+		if m.prompt != promptNone {
+			m.input += m.cleanPromptInput(msg.Content)
+		}
 		return m, nil
 
 	case tea.KeyPressMsg:
@@ -999,9 +1006,27 @@ func (m model) updatePrompt(key tea.Key) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if key.Text != "" && key.Mod&^tea.ModShift == 0 {
-		m.input += key.Text
+		m.input += m.cleanPromptInput(key.Text)
 	}
 	return m, nil
+}
+
+// cleanPromptInput filters typed or pasted text for the active prompt. Branch
+// names drop whitespace, control chars and anything git forbids in a ref;
+// other prompts are single-line, so newlines and tabs collapse to spaces.
+func (m model) cleanPromptInput(s string) string {
+	if m.prompt == promptNewBranch {
+		return sanitizeBranchInput(s)
+	}
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r == '\n' || r == '\t':
+			return ' '
+		case unicode.IsControl(r):
+			return -1
+		}
+		return r
+	}, s)
 }
 
 func (m model) submitNewBranch(name string) (tea.Model, tea.Cmd) {
